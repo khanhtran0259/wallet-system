@@ -1,3 +1,82 @@
 spring:
   application:
     name: wallet
+
+  security:
+    user:
+      name: dev
+      password: dev
+
+  main:
+    banner-mode: off
+    log-startup-info: false
+
+  threads:
+    virtual:
+      enabled: true
+
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/wallet
+    username: wallet
+    password: wallet_dev
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout: 3000
+      data-source-properties:
+        options: -c lock_timeout=2000
+
+  flyway:
+    enabled: true
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: wallet-fraud
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+    listener:
+      ack-mode: manual
+
+server:
+  port: 8080
+  shutdown: graceful
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %-28.28logger{27} - %msg%n"
+  level:
+    root: INFO
+    org.springframework: WARN
+    org.apache.kafka: WARN
+    org.apache.catalina: WARN
+    org.apache.coyote: WARN
+    org.hibernate: WARN
+    com.zaxxer.hikari: WARN
+    org.flywaydb: WARN
+    io.lettuce: WARN
+    org.springframework.boot.web.embedded.tomcat.TomcatWebServer: INFO
+
+management:
+  # Private gate for Actuator
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -1,6 +1,8 @@
 spring:
   application:
     name: wallet
+  config:
+    import: optional:file:.env[.properties]
 
   security:
     user:
@@ -21,7 +23,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/wallet
     username: wallet
-    password: wallet_dev
+    password: ${DB_PASSWORD:wallet_dev}
     hikari:
       maximum-pool-size: 20
       connection-timeout: 3000
@@ -35,6 +37,7 @@ spring:
     redis:
       host: localhost
       port: 6379
+      password: ${REDIS_PASSWORD:redis_dev}
 
   kafka:
     bootstrap-servers: localhost:9092
@@ -48,6 +51,24 @@ spring:
       auto-offset-reset: earliest
     listener:
       ack-mode: manual
+
+  mail:
+    host: localhost
+    port: 1025
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:6ca0c4d20b83e8eed5bb4aa873ff89009f2aceb8db80d1fda68edd96c4b4d1f8}
+    issuer: wallet
+    access-ttl: 10m
+    refresh-ttl: 14d
+  otp:
+    secret: ${OTP_SECRET:c0550f8992c135865431ff4f18bfb2a764dafb82be6959c3cb175e3e5a274ce4}
+    ttl: 5m
+    resend-cooldown: 60s
+    max-attempts: 5
+  mail:
+    from: no-reply@wallet.local
 
 server:
   port: 8080

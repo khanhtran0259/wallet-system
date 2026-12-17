@@ -15,13 +15,18 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet
       SPRING_DATASOURCE_USERNAME: wallet
-      SPRING_DATASOURCE_PASSWORD: wallet_dev
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-wallet_dev}
       SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      SPRING_MAIL_HOST: mailpit
+      JWT_SECRET: ${JWT_SECRET:-6ca0c4d20b83e8eed5bb4aa873ff89009f2aceb8db80d1fda68edd96c4b4d1f8}
+      OTP_SECRET: ${OTP_SECRET:-c0550f8992c135865431ff4f18bfb2a764dafb82be6959c3cb175e3e5a274ce4}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       kafka: { condition: service_healthy }
+      mailpit: { condition: service_started }
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:8081:8081"
@@ -40,7 +45,7 @@ services:
     environment:
       POSTGRES_DB: wallet
       POSTGRES_USER: wallet
-      POSTGRES_PASSWORD: wallet_dev
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-wallet_dev}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -53,10 +58,11 @@ services:
 
   redis:
     image: redis:7
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-redis_dev}"]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-redis_dev}\" ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -64,6 +70,7 @@ services:
   kafka:
     image: apache/kafka:4.4.0
     environment:
+      CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw"
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
@@ -101,11 +108,17 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   grafana:
     image: grafana/grafana:13.4.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin_local
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin_local}
     volumes:
       - grafanadata:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro

@@ -8,14 +8,11 @@ import com.project.wallet.entity.user.User;
 import com.project.wallet.repository.auth.RefreshTokenRepository;
 import com.project.wallet.repository.user.UserRepository;
 import com.project.wallet.security.JwtService;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import com.project.wallet.utils.Hashes;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -53,7 +50,7 @@ public class TokenService {
      */
     @Transactional(noRollbackFor = ApiException.class)
     public TokenResponse rotate(String presented) {
-        RefreshToken row = refreshTokens.findByTokenHashForUpdate(sha256Hex(presented))
+        RefreshToken row = refreshTokens.findByTokenHashForUpdate(Hashes.sha256Hex(presented))
             .orElseThrow(() -> ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Refresh token không hợp lệ"));
 
         Instant now = Instant.now();
@@ -79,7 +76,7 @@ public class TokenService {
     /** Đăng xuất: thu hồi cả họ của token này. Luôn thành công (không tiết lộ token có tồn tại hay không). */
     @Transactional
     public void revokeByToken(String presented) {
-        refreshTokens.revokeFamilyByTokenHash(sha256Hex(presented), Instant.now());
+        refreshTokens.revokeFamilyByTokenHash(Hashes.sha256Hex(presented), Instant.now());
     }
 
     /** Thu hồi toàn bộ token của user (dùng khi khóa tài khoản hoặc đổi mật khẩu). */
@@ -97,7 +94,7 @@ public class TokenService {
     private TokenResponse issue(User user, UUID familyId) {
         String refresh = newRefreshToken();
         Instant expiresAt = Instant.now().plus(props.jwt().refreshTtl());
-        refreshTokens.save(new RefreshToken(user.getId(), sha256Hex(refresh), familyId, expiresAt));
+        refreshTokens.save(new RefreshToken(user.getId(), Hashes.sha256Hex(refresh), familyId, expiresAt));
         JwtService.AccessToken access = jwt.issue(user.getId(), user.getRole().name());
         return new TokenResponse(access.value(), refresh, "Bearer", access.expiresInSeconds());
     }
@@ -106,14 +103,5 @@ public class TokenService {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private static String sha256Hex(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

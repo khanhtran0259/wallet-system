@@ -22,6 +22,11 @@ public final class TransferDtos {
             @NotNull @Digits(integer = 13, fraction = 0)
             @DecimalMin("1") @DecimalMax("1000000000000") BigDecimal amount) {}
 
+    public record TopUpRequest(
+            @NotNull @Pattern(regexp = "[0-9]{12}") String toAccountNumber,
+            @NotNull @Digits(integer = 13, fraction = 0)
+            @DecimalMin("1") @DecimalMax("1000000000000") BigDecimal amount) {}
+
     public record TransferResponse(
             UUID id,
             String fromAccountNumber,

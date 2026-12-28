@@ -1,5 +1,6 @@
 package com.project.wallet.service.transfer;
 
+import com.project.wallet.dto.transfer.TransferDtos.TopUpRequest;
 import com.project.wallet.dto.transfer.TransferDtos.TransferRequest;
 import com.project.wallet.dto.transfer.TransferDtos.TransferResponse;
 import com.project.wallet.exception.ApiException;
@@ -29,6 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class TransferService {
 
+    private static final String TOPUP_SOURCE = "000000000000"; // Created in V3
+
     private static final int MAX_ATTEMPTS = 4; // 1 initial attempt + up to 3 retries
 
     private static final String SELECT_TRANSFER = """
@@ -52,7 +55,34 @@ public class TransferService {
         this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
+    /** Admin-only operation: uses the system account as the source, which is allowed to have a negative balance. */
+    public TransferResponse topUp(long adminId, String idempotencyKey, TopUpRequest request) {
+        TransferRequest asTransfer =
+                new TransferRequest(TOPUP_SOURCE, request.toAccountNumber(), request.amount());
+        return submit(adminId, idempotencyKey, asTransfer, true, false);
+    }
+
+    /**
+     * Internal ledger movement used by external-transfer orchestration (hold, settle, refund).
+     * Allows SYSTEM accounts as source or destination without requiring user ownership of SYSTEM accounts.
+     */
+    public TransferResponse systemTransfer(
+            long clientId,
+            String idempotencyKey,
+            String fromAccountNumber,
+            String toAccountNumber,
+            long amount) {
+        TransferRequest request = new TransferRequest(
+                fromAccountNumber, toAccountNumber, java.math.BigDecimal.valueOf(amount));
+        return submit(clientId, idempotencyKey, request, false, true);
+    }
+
     public TransferResponse transfer(long userId, String idempotencyKey, TransferRequest request) {
+        return submit(userId, idempotencyKey, request, false, false);
+    }
+
+    private TransferResponse submit(
+            long userId, String idempotencyKey, TransferRequest request, boolean isTopUp, boolean allowSystem) {
         if (idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw ApiException.badRequest("INVALID_IDEMPOTENCY_KEY",
                     "Idempotency-Key must be between 1 and 128 characters");
@@ -62,8 +92,10 @@ public class TransferService {
                     "Source and destination accounts must be different");
         }
         long amount = request.amount().longValueExact();
-        String hash = Hashes.sha256Hex(request.fromAccountNumber() + "|" + request.toAccountNumber() + "|" + amount);
-        return withRetry(() -> tx.execute(s -> execute(userId, idempotencyKey, hash, request, amount)));
+        String hash = Hashes.sha256Hex(
+                request.fromAccountNumber() + "|" + request.toAccountNumber() + "|" + amount);
+        return withRetry(() -> tx.execute(
+                s -> execute(userId, idempotencyKey, hash, request, amount, isTopUp, allowSystem)));
     }
 
     /** The sender can view transactions in any status; the recipient can only view successful transactions. */
@@ -81,16 +113,27 @@ public class TransferService {
     }
 
     private TransferResponse execute(
-            long userId, String key, String hash, TransferRequest request, long amount) {
+            long userId, String key, String hash, TransferRequest request, long amount, boolean isTopUp, boolean allowSystem) {
         jdbc.sql("SET LOCAL lock_timeout = '2s'").update();
-        requireActiveUser(userId);
+        if (!allowSystem) {
+            requireActiveUser(userId);
+        }
 
         // Only the wallet owner can initiate a transfer.
         // Do not distinguish between a non-existent account and an account that does not belong to the user.
-        long fromId = findWallet(request.fromAccountNumber(), userId)
-                .orElseThrow(() -> notFound("SOURCE_ACCOUNT_NOT_FOUND", "Source account not found"));
-        long toId = findWallet(request.toAccountNumber(), null)
-                .orElseThrow(() -> notFound("DESTINATION_ACCOUNT_NOT_FOUND", "Destination account not found"));
+        long fromId;
+        long toId;
+        if (allowSystem) {
+            fromId = findAnyAccount(request.fromAccountNumber())
+                    .orElseThrow(() -> notFound("SOURCE_ACCOUNT_NOT_FOUND", "Source account not found"));
+            toId = findAnyAccount(request.toAccountNumber())
+                    .orElseThrow(() -> notFound("DESTINATION_ACCOUNT_NOT_FOUND", "Destination account not found"));
+        } else {
+            fromId = (isTopUp ? findSystemAccount() : findWallet(request.fromAccountNumber(), userId))
+                    .orElseThrow(() -> notFound("SOURCE_ACCOUNT_NOT_FOUND", "Source account not found"));
+            toId = findWallet(request.toAccountNumber(), null)
+                    .orElseThrow(() -> notFound("DESTINATION_ACCOUNT_NOT_FOUND", "Destination account not found"));
+        }
 
         UUID id = UUID.randomUUID();
         // Duplicate requests currently in progress will wait here until the other transaction commits or rolls back.
@@ -128,7 +171,7 @@ public class TransferService {
             failure = "SOURCE_ACCOUNT_NOT_ACTIVE";
         } else if (!"ACTIVE".equals(to.status())) {
             failure = "DESTINATION_ACCOUNT_NOT_ACTIVE";
-        } else if (from.balance() < amount) {
+        } else if (!isTopUp && from.balance() < amount) {
             failure = "INSUFFICIENT_FUNDS";
         }
 
@@ -220,6 +263,20 @@ public class TransferService {
         return jdbc.sql(sql + " AND owner_id = :owner")
                 .param("number", accountNumber)
                 .param("owner", ownerId)
+                .query(Long.class)
+                .optional();
+    }
+
+    private Optional<Long> findSystemAccount() {
+        return jdbc.sql("SELECT id FROM accounts WHERE account_number = :number AND type = 'SYSTEM'")
+                .param("number", TOPUP_SOURCE)
+                .query(Long.class)
+                .optional();
+    }
+
+    private Optional<Long> findAnyAccount(String accountNumber) {
+        return jdbc.sql("SELECT id FROM accounts WHERE account_number = :number")
+                .param("number", accountNumber)
                 .query(Long.class)
                 .optional();
     }

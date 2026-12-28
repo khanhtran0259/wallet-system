@@ -3,6 +3,7 @@ package com.project.wallet.controller.transfer;
 import com.project.wallet.dto.transfer.TransferDtos.TransferRequest;
 import com.project.wallet.dto.transfer.TransferDtos.TransferResponse;
 import com.project.wallet.service.transfer.TransferService;
+import com.project.wallet.common.TransferResponseMapper;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -32,17 +33,10 @@ public class TransferController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
-        TransferResponse result =
-                transfers.transfer(Long.parseLong(jwt.getSubject()), idempotencyKey, request);
-        if ("FAILED".equals(result.status())) {
-            ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                    HttpStatus.valueOf(422), "Transfer failed");
-            problem.setProperty("code", result.failureCode());
-            problem.setProperty("transferId", result.id());
-            return ResponseEntity.status(422).body(problem);
-        }
-        return ResponseEntity.created(URI.create("/api/v1/transfers/" + result.id())).body(result);
+        return TransferResponseMapper.toResponse(
+                transfers.transfer(Long.parseLong(jwt.getSubject()), idempotencyKey, request));
     }
+
 
     @GetMapping("/{id}")
     public TransferResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {

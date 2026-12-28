@@ -81,6 +81,7 @@ public class SecurityConfig {
                 .authenticationEntryPoint(entryPoint)
                 .accessDeniedHandler(deniedHandler))
             .addFilterBefore(new AuthRateLimitFilter(redis, resolver), BearerTokenAuthenticationFilter.class)
+            .addFilterAfter(new ApiRateLimitFilter(redis, resolver), BearerTokenAuthenticationFilter.class)
             .build();
     }
 }
